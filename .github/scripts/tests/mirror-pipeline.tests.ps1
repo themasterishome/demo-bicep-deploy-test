@@ -968,3 +968,5 @@ Write-Host ("{0} passed, {1} failed." -f $script:passes, $script:failures)
 if ($script:failures -gt 0) { exit 1 }
 exit 0
 
+
+# A line added to prove the preview of a pull request that changes a script file.
