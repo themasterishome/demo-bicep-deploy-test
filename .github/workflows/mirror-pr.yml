@@ -113,12 +113,21 @@ jobs:
           persist-credentials: false
       - name: Runner check
         uses: ./.github/actions/runner-check
+      - id: parent
+        name: Read master's tip from the test merge commit
+        # The run's commit is GitHub's test merge of the branch into master's tip, and its first parent is that tip.
+        # The commit itself names its parents, so no second commit has to be in the checkout.
+        shell: pwsh
+        run: |
+          $line = @(git cat-file -p HEAD | Where-Object { $_ -cmatch '^parent [0-9a-f]{40}$' })
+          if ($LASTEXITCODE -ne 0 -or $line.Count -ne 2) { Write-Host "::error::the run's commit is not a test merge commit with two parents"; exit 2 }
+          "sha=$($line[0].Substring(7))" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       # Master's tip, the first parent of this run's test merge commit. The code that runs with the reader token
-      # comes from there, never from the branch.
+      # comes from there, never from the branch. It is checked out by its own commit ID, so the job never has to
+      # fetch a file that the pull request changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
+          ref: ${{ steps.parent.outputs.sha }}
           path: trusted
           persist-credentials: false
           # Only what the job takes from it.
@@ -133,12 +142,12 @@ jobs:
         shell: pwsh
         env:
           MERGE_SHA: ${{ github.sha }}
+          PARENT_SHA: ${{ steps.parent.outputs.sha }}
         run: |
           $ws = $env:GITHUB_WORKSPACE
           $t = Join-Path $ws 'trusted'
-          git -C $t checkout --quiet --detach HEAD^1
-          if ($LASTEXITCODE -ne 0) { Write-Host "::error::the first parent of the test merge commit is not in the checkout"; exit 2 }
           $trusted = ((git -C $t rev-parse HEAD) -join '').Trim()
+          if ($trusted -cne $env:PARENT_SHA) { Write-Host "::error::master's checkout holds $trusted, and the first parent of the test merge commit is $env:PARENT_SHA"; exit 2 }
           $code = ((git -C $ws rev-parse HEAD) -join '').Trim()
           if ($code -cne $env:MERGE_SHA) { Write-Host "::error::the preview is of the test merge commit $env:MERGE_SHA, and the checkout holds $code"; exit 2 }
           foreach ($s in @('.github/scripts', '.github/actions', 'bicepconfig.json')) {
